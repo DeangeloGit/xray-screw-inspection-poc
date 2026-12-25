@@ -87,9 +87,17 @@ class TensorCache:
     def clear(self):
         self.values = OrderedDict()
         self.hits = self.fresh = 0
+        self.requests = self.misses = self.session_runs = self.session_failures = 0
+        self.session_seconds = 0.0
+
+    def performance_snapshot(self):
+        return dict(requests=self.requests, hits=self.hits, misses=self.misses,
+                    session_runs=self.session_runs, session_failures=self.session_failures,
+                    session_seconds=self.session_seconds)
 
     def run(self, outputs, inputs):
         import numpy as np
+        self.requests += 1
         tensor_keys = []
         for name, value in sorted(inputs.items()):
             value = np.ascontiguousarray(value)
@@ -104,9 +112,18 @@ class TensorCache:
             return self.values[key]
         from engineering_trace import inference
         from time import perf_counter
+        self.misses += 1
+        self.session_runs += 1
         start = perf_counter()
-        value = self.session.run(outputs, inputs)
-        inference(False, perf_counter() - start)
+        try:
+            value = self.session.run(outputs, inputs)
+        except BaseException:
+            self.session_failures += 1
+            raise
+        finally:
+            elapsed = perf_counter() - start
+            self.session_seconds += elapsed
+        inference(False, elapsed)
         self.fresh += 1
         self.values[key] = value
         if len(self.values) > self.limit:

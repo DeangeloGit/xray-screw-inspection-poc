@@ -7,6 +7,16 @@ import cv2
 import numpy as np
 
 _active = ContextVar('engineering_trace', default=None)
+_timing_observer = ContextVar('passive_timing_observer', default=None)
+
+
+@contextmanager
+def observe_timings(callback):
+    token = _timing_observer.set(callback)
+    try:
+        yield
+    finally:
+        _timing_observer.reset(token)
 
 
 @contextmanager
@@ -22,10 +32,16 @@ def capture(directory):
 @contextmanager
 def stage(name):
     record = _active.get()
-    start = perf_counter() if record is not None else 0
+    observer = _timing_observer.get()
+    start = perf_counter() if record is not None or observer is not None else 0
     try:
         yield
     finally:
+        if observer is not None:
+            try:
+                observer(name, perf_counter() - start)
+            except Exception:
+                pass  # Passive telemetry must not replace a detector error.
         if record is not None:
             record['times'][name] = record['times'].get(name, 0) + perf_counter() - start
 

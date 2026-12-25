@@ -17,11 +17,14 @@ result = unittest.TextTestRunner().run(suite)
 sys.exit(0 if result.wasSuccessful() else 1)
 """
 SUITES = (
+    ("5R passive performance", ("tools", "test_performance_metrics5r.py")),
     ("6R synthetic", ("tests", "test_*6r.py")),
     ("5R local object", ("tools", "test_local_object5r.py")),
     ("5R lost difference", ("tools", "test_lost_difference_shadow5r.py")),
     ("5R structure cause", ("tools", "test_structure_cause_shadow5r.py")),
     ("5R OK reference", ("tools", "test_ok_reference_shadow5r.py")),
+    ("5R A1 entry suggestions", ("tools", "test_a1_entry_service5r.py")),
+    ("5R A1 local trial reviews", ("tools", "test_a1_trial5r.py")),
 )
 
 

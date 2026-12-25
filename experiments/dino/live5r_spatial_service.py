@@ -16,12 +16,14 @@ from flask import jsonify, request
 from folder_batch5r import register
 from machine_profiles import selected_profile
 from station_settings import detection_threshold
+from a1_entry_service5r import register_routes as register_entry_review_routes
 
 engine.banks.register(app,engine.manager)
 engine.manager.snapshot = engine.snapshot
 library.detect = machine_tuning.detect = engine.detect
 register(app,home/'folder-batches',analysis_lock,engine.lock,engine.detect,
          engine.snapshot,selected_profile,detection_threshold)
+register_entry_review_routes(app,engine)
 
 def immutable_settings():
     return jsonify(error='此驗證站固定使用目前 DINO 流程與執行裝置。'),409
@@ -77,7 +79,7 @@ def banner(response):
         text=response.get_data(as_text=True)
         if '<body' in text:
             i=text.find('>',text.find('<body'))+1
-            text=text[:i]+'<p style="padding:12px;text-align:center;background:#e5f0ff">5r 外殼範圍＋完整物件複核＋穩定物件補救｜<a href="/5r/batch">資料夾完整檢測報告</a>｜<a href="/5r/confirmed-local-review">U1局部參照：僅建議、保留警報</a></p>'+text[i:]
+            text=text[:i]+'<p style="padding:12px;text-align:center;background:#e5f0ff">5r 外殼範圍＋完整物件複核＋穩定物件補救｜<a href="/5r/batch">資料夾完整檢測報告</a>｜<a href="/5r/confirmed-local-review">U1局部參照：僅建議、保留警報</a>｜<a href="/5r/entry-review-suggestions">A1人工複核建議開關</a></p>'+text[i:]
             response.set_data(text)
     return response
 

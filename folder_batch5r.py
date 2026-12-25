@@ -86,6 +86,7 @@ def report(directory, job):
     groups = defaultdict(list)
     cases = []
     local_reviews = {}
+    entry_reviews = {}
     def page(name, title, body):
         (directory / name).write_text('<!doctype html><html lang="zh-Hant"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width"><title>' + esc(title) + '</title>'
@@ -106,6 +107,11 @@ def report(directory, job):
             evidence_note += '<p><b>局部參照複核：建議排除，但正式警報仍保留。</b>此為自動建議，不是新增人工正常標籤。</p>'
             if local_review.get('evidence_file') == 'confirmed-local-suggestions.json':
                 evidence_note += f'<p><a href="runs/{esc(row["id"])}/confirmed-local-suggestions.json">查看兩個局部參照的複核證據</a></p>'
+        entry_review = entry_reviews.get(row['id'], {})
+        if state == '排除' and candidate['id'] in entry_review.get('suggested_candidate_ids', []):
+            evidence_note += '<p><b>新增人工複核建議；正式仍排除，未升警報。</b>此為自動建議，不是人工確認螺絲。</p>'
+            if entry_review.get('evidence_file') == 'a1-entry-suggestions.json':
+                evidence_note += f'<p><a href="runs/{esc(row["id"])}/a1-entry-suggestions.json">查看A1入口與雙圖複核證據</a></p>'
         return (f'<article id="case-{key}"><h3>{esc(row["file"])} #{esc(candidate["id"])}：{state}</h3>'
                 f'<p>分類：待確認（無人工類型標記） · <a href="machine.html">返回此機種</a> · '
                 f'<a href="groups.html#group-{group}">查看同類案例</a> · '
@@ -118,6 +124,7 @@ def report(directory, job):
         path = directory / 'runs' / row['id']
         result = json.loads((path / 'result.json').read_text(encoding='utf-8'))
         local_reviews[row['id']] = result.get('confirmed_local_review5r', {})
+        entry_reviews[row['id']] = result.get('entry_review_suggestions', {})
         if row['kept'] != len(result['candidates']) or row['removed'] != len(result['filtered_candidates']):
             raise ValueError('照片候選統計不符：'+row['file'])
         local = []
@@ -151,6 +158,15 @@ def report(directory, job):
             if local_review.get('status') != 'completed':
                 local_note += esc(local_review.get('reason', '未套用'))
             local_note += '</p>'
+        entry_review = entry_reviews[row['id']]
+        if entry_review:
+            local_note += '<p>A1新增入口人工複核建議：'+str(len(entry_review.get('suggested_candidate_ids',[])))+' 框；正式排除與警報統計不變。'
+            local_note += esc({'disabled':'已關閉','completed':'複核完成','unavailable':'目前無法複核'}.get(entry_review.get('status'),'未套用'))
+            if entry_review.get('reason'):
+                local_note += '：'+esc(entry_review['reason'])
+            local_note += '</p>'
+            if entry_review.get('evidence_file') == 'a1-entry-suggestions.json':
+                local_note += f'<p><a href="runs/{row["id"]}/a1-entry-suggestions.json">A1入口完整建議證據</a></p>'
         body = (f'<a href="index.html">總結果</a> · <a href="machine.html">返回此機種</a> · '
                 f'<a href="groups.html">查看同類案例</a><h1>{esc(row["file"])}</h1>'
                 f'<p>{esc(verdict(row))}；分類：待確認；保留 {row["kept"]} 框／排除 {row["removed"]} 框。</p>'
@@ -159,6 +175,8 @@ def report(directory, job):
                 f'<div>待測<img src="runs/{row["id"]}/aligned.png"></div></div>'
                 f'<a href="runs/{row["id"]}/result.json">完整判斷資料</a>'
                 +local_note+'<h2>全部保留／排除候選</h2>'+(''.join(card(c) for c in local) or '<p>零候選</p>'))
+        if entry_review:
+            body = '<p><a href="a1-review.html">A1人工確認與本批次試用統計</a></p>'+body
         page('photo-'+row['id']+'.html', row['file'], body)
     for row in rows:
         if row['status'] == 'error':
@@ -186,7 +204,10 @@ def report(directory, job):
     page('index.html', '5r 資料夾完整報告', '<h1>5r 本次良品／不良品完整結果</h1>'+summary_html+
          explanation+f'<p>機種：<a href="machine.html">{esc(job["machine"]["name"])}</a>；'
          f'資料夾：{esc(job["folder"])}；標籤：{job["label"]}</p>'
-         '<p><a href="photos.csv">下載逐張 CSV</a> · <a href="job.json">批次設定與結果</a></p>'+table)
+         '<p><a href="photos.csv">下載逐張 CSV</a> · <a href="job.json">批次設定與結果</a> · '
+         '<a href="a1-review.html">A1人工確認與試用統計（不改警報）</a></p>'+table)
+    from a1_trial5r import report_body
+    page('a1-review.html','A1本機人工確認',report_body(job.get('id')))
     page('machine.html', job['machine']['name'], '<a href="index.html">總結果</a><h1>'+esc(job['machine']['name'])+
          '</h1>'+summary_html+'<h2>誤報類型／候選分類</h2><p>尚無人工或自動類型分類，全部列為待確認。</p>'+
          ''.join(f'<p>{t}：{len(cases) if t == "待確認" else 0} 框</p>' for t in TYPES)+
@@ -241,6 +262,8 @@ def register(app, root, detection_lock, model_lock, detect, get_snapshot, get_pr
     root.mkdir(parents=True, exist_ok=True)
     job_lock = threading.Lock()
     active = set()
+    from a1_trial5r import register_routes as register_trial_routes, freeze_source
+    register_trial_routes(app,root,FILE_LOCK)
 
     @app.get('/5r/batch')
     def folder5r_page():
@@ -280,10 +303,16 @@ def register(app, root, detection_lock, model_lock, detect, get_snapshot, get_pr
             return jsonify(error=str(error)), 400
 
         def work():
+            from performance_metrics5r import Metrics, read_metrics
+            metrics = Metrics('batch worker including locks, copy, detection, freeze and report; excludes final job save')
+            batch_error = None
             try:
                 # The legacy classifier temporarily installs policy callbacks. Keep it
                 # serialized with the existing app and freeze the bank for this run.
-                with detection_lock, model_lock:
+                with metrics.stage("batch_lock_wait"):
+                    detection_lock.acquire()
+                    model_lock.acquire()
+                try:
                     for index, source in enumerate(files):
                         row = dict(id=f'{index:06d}', file=source.relative_to(folder).as_posix(),
                                    label=label, status='error', is_reference=False)
@@ -301,18 +330,33 @@ def register(app, root, detection_lock, model_lock, detect, get_snapshot, get_pr
                             row.update(status='done', is_reference=before == profile['reference_sha256'],
                                        kept=len(result['candidates']), removed=len(result['filtered_candidates']),
                                        alignment_warning=result.get('alignment_warning', False))
+                            freeze = Metrics('source freeze SHA and record IO only')
+                            with metrics.stage('source_freeze_io'):
+                                row['a1_trial_source'] = freeze_source(run,result,target.name)
+                            freeze.finish()
+                            row['source_freeze_performance'] = freeze.data
                         except Exception as error:
                             row['error'] = str(error)
+                        row['performance'] = read_metrics(run/'performance.json')
                         job['rows'].append(row); job['completed'] += 1
                         save(directory/'job.json', job)
+                finally:
+                    model_lock.release()
+                    detection_lock.release()
                 job['current'] = None; job['state'] = 'reporting'; save(directory/'job.json', job)
-                expected = report(directory, job)
-                save(directory/'verification.json', verify_report(directory, expected))
+                with metrics.stage('report_generation'):
+                    expected = report(directory, job)
+                with metrics.stage('report_verification'):
+                    save(directory/'verification.json', verify_report(directory, expected))
                 job.update(state='done', summary=expected['summary'], report=f'/5r/batches/{token}/index.html',
                            completed_at=datetime.now(timezone.utc).isoformat())
-            except Exception as error:
-                job.update(state='failed', error=str(error))
+            except Exception as failure:
+                batch_error = failure
+                job.update(state='failed', error=str(failure))
             finally:
+                metrics.finish(batch_error)
+                job['performance'] = metrics.data
+                job['performance_write'] = metrics.write(directory/'performance.json')
                 try:
                     save(directory/'job.json', job)
                 finally:
