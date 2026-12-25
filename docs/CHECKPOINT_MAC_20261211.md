@@ -1,5 +1,7 @@
 # MacBook 開發接手｜2026-12-11｜6r
 
+接續研究請讀 [研究歷程、對位與差分實測及驗收順序](RESEARCH_HANDOFF_20261211.md)。程式基準為 acc4d9b。
+
 先讀 START-HERE.md、AGENTS.md、docs/TESTING.md。全域團隊規範若未同步，依 AGENTS.md 回報。用 python3 run_tests.py 執行合成測試。私人站台依 docs/STATION_HANDOFF.md 隔離還原，依 Lean 文件在新目錄執行檔案核對，退出碼 0 且 status passed 後才做檢測。Git 不含私人模型、金鑰、實測圖、人工答案或 workspace 離線程式及結果。
 
 ## 當前工作
